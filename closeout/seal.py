@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from closeout.intake import collect_closeout_inputs
 from closeout.reconcile import reconcile_closeout
 from learners.progress import require_answered_attempt
+from pairing.store import pair_left_grade_masked
 from teacher.status import reserve_number
 
 
@@ -53,8 +54,13 @@ def seal(db, attempt_id, request_id):
             response = {'status': 'pending', 'offers': check.pending}
         else:
             attempt = progress.attempt
+            answer_document = asdict(progress.answer)
+            if pair_left_grade_masked(db, attempt_id):
+                # 联练左题判分待公开：新签收课不得提前泄露真实判分；
+                # 封存后该文档原样复领，不随之后续公开改写。
+                answer_document['correct'] = None
             summary = LessonSummary(attempt_id, request_id, attempt.learner_id, attempt.edition_id,
-                                    asdict(progress.answer), check.hints)
+                                    answer_document, check.hints)
             response = {'status': 'sealed', 'summary': asdict(summary)}
         db.execute('''INSERT INTO summaries VALUES (?, ?, ?)
             ON CONFLICT(attempt_id) DO UPDATE SET response = excluded.response''',

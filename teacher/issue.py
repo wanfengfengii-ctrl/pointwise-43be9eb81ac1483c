@@ -3,6 +3,7 @@ from dataclasses import asdict
 from learners.progress import read_progress
 from lessons.candidates import intersect_candidates
 from lessons.catalog import get_edition
+from pairing.store import pair_right_allowed_group
 from teacher.online import formal_candidate_groups
 from teacher.status import OfflineOffer, fetch_offer, read_attempt_offers, store_offer
 
@@ -30,12 +31,15 @@ def issue(db, attempt_id, offer_id, desk_id, options):
         attempt = progress.attempt
         edition = get_edition(db, attempt.edition_id)
         formal = formal_candidate_groups(db, attempt_id)
+        pair_group = pair_right_allowed_group(db, attempt_id)
+        constraint_groups = formal + ([pair_group] if pair_group is not None else [])
         choices = []
         for name in options:
             if name not in edition.hints:
                 raise ValueError('unknown_option')
             definition = edition.hints[name]
-            if intersect_candidates(edition.answers, formal + [definition['candidates']]).count < 2:
+            if intersect_candidates(edition.answers,
+                                   constraint_groups + [definition['candidates']]).count < 2:
                 raise FileExistsError('unsafe_offline_option')
             choices.append({'id': name, **definition})
         offer = OfflineOffer(attempt_id, offer_id, attempt.learner_id, edition.edition_id,

@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from learners.progress import read_progress
 from lessons.candidates import intersect_candidates
 from lessons.catalog import get_edition
+from pairing.store import pair_right_allowed_group
 from teacher.status import read_attempt_offers, reserve_number, verified_offer_receipts
 
 
@@ -63,7 +64,13 @@ def formal_candidate_groups(db, attempt_id):
 
 
 def _assess(db, edition, attempt_id, proposed):
-    groups = formal_candidate_groups(db, attempt_id) + [proposed['candidates']]
+    groups = formal_candidate_groups(db, attempt_id)
+    pair_group = pair_right_allowed_group(db, attempt_id)
+    if pair_group is not None:
+        # 联练左题判分已公开时，公开配对按该判分过滤出的右答案集合
+        # 同样约束右题原在线提示的各支核算。
+        groups = groups + [pair_group]
+    groups = groups + [proposed['candidates']]
     unresolved = [offer for offer, outcome in read_attempt_offers(db, attempt_id)
                   if outcome is None]
     if not unresolved:
@@ -74,6 +81,28 @@ def _assess(db, edition, attempt_id, proposed):
             edition.answers, groups + [option['candidates']]))}
         for option in offer.options
     ]
+
+
+def assess_hint(db, attempt_id, hint_id):
+    """按原 ``/hint`` 口径核算拟申请提示，但不写首执。
+
+    返回 ``(edition, proposed, branches, status)``，其中 status 为
+    ``issued`` / ``pending`` / ``rejected``，与正式 ``hint`` 办理一致。
+    """
+    progress = read_progress(db, attempt_id)
+    edition = get_edition(db, progress.attempt.edition_id)
+    if hint_id not in edition.hints:
+        raise ValueError('unknown_hint')
+    proposed = edition.hints[hint_id]
+    branches = _assess(db, edition, attempt_id, proposed)
+    safe = sum(branch['count'] >= 2 for branch in branches)
+    if safe == len(branches):
+        status = 'issued'
+    elif safe:
+        status = 'pending'
+    else:
+        status = 'rejected'
+    return edition, proposed, branches, status
 
 
 def hint(db, attempt_id, request_id, hint_id):

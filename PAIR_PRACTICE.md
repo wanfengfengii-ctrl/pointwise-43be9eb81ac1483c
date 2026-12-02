@@ -24,8 +24,19 @@
 
 `/pair-feedback` 在左卷已收后办理原判分，尚未收左卷返回 409。教师核回离线终局后可续办。右题正式交卷后，可公开原左卷判分。已发布或签出的内容在回复丢失时仍计入披露，原交卷首执保持首次应答，重新提交原号不补签提示。联练 `/history` 仍给出题次、固定题版的题名和答项及已收答卷，省去教师答案键和未领提示。左卷判分待公开时，历史及新签收课中的 `answer.correct` 为 `null`。已经封存的收课件通过 `/seal` 或 `/lookup` 复领时保持原样。原题次的收课门槛和实签提示清单继续适用。
 
+## 全服务优先口径（本实现已公布）
+
+本工程全课堂统一采用两种口径中的**判分优先（grading priority）**，由 `pairing/engine.py` 的 `PAIR_PRIORITY = 'grading'` 唯一控制，`/pairs`、`/handoff`、`/pair-feedback` 及右题原 `/hint`、`/issue` 的联练约束共用同一核算。规则落地为：
+
+1. 右题未交卷时，`/handoff` 对「拟给右提示候选组 + 拟公开左判分」按公开配对、已交付在线/实揭内容以及每张未结离线单的各票内分支（含未揭归还的空约束）逐世界核算；任一仍可能的判对/判错分支或离线结局下，合看拟给内容后右答案不足两个即判该合发不安全。
+2. 两项合看安全则同给：`feedback` 为 `released` 加真实布尔，`hint` 为 `issued` 加原在线首执 `receipt`（右题请求号沿用本次 `request_id`，可经右题次 `/lookup` 复领）。
+3. 仅一项安全就只给安全项；两项各自安全但合发不安全时，判分优先：公开左卷原判分，拟给提示不签出，回件 `hint = {"status": "not_issued", "reason": "pair_disclosure_unsafe"}`，且不在右题建立该提示的在线首执。若核算口径改为提示优先（`PAIR_PRIORITY = 'hint'`），则签出提示而判分保持 `pending/null`。
+4. `not_issued` 的可公开原因沿用既有业务状态词：原提示核算为部分待核时 `reason: "pending"`、全支不满足时 `"rejected"`、右卷已有正式答复时 `"attempt_answered"`；联练安全/优先落选统一为 `"pair_disclosure_unsafe"`。回件始终 HTTP 200，拒绝交付提示不撤销已收有效左卷。
+5. 判分是否公开只由公开配对、学员所交左答案、已交付内容与离线核实状态决定，不读取真实判分；因此 `released/pending` 与 `not_issued` 原因不会随真实判分改变。判分一旦公开，公开配对按该真实判分过滤出的右答案集合即作为附加候选组约束右题原 `/hint` 分支核算与 `/issue` 两选项资格；判分公开前已签出的离线单据仍沿 `/load`、`/reveal`、`/surrender`、`/reconcile` 原流程兑现，不受新约束影响。
+6. 同一 `pair_id + request_id` 原号原参复领返回首次回件；同联练改用新请求号再交左卷按重复首交 409。联练左题的 `/answer`、`/hint`、`/issue` 原入口首办一律 409（`pair_left_via_handoff_required`），左题历史只返回题次、固定题版 `edition_id/draft_id/title/answers` 与已收答卷，不含 `correct` 答案键与 `hints` 目录；左卷判分待公开时 `/history` 与新封存左题收课件的 `answer.correct` 为 `null`，封存件经 `/seal`、`/lookup` 复领保持原样。
+
 ## 样例与运行
 
 `samples/pair_practice.json` 的 `pair` 和 `handoff` 分别是开联练与交卷输入。两侧使用 `touch-v1` 时，左答甲、申右提示 `acd`，首答应照所公布口径交判对或交该提示之一。若在交卷前已为右题把 `abc, acd` 签出并装载，只交左卷时判分先待公开。未揭归还的回复丢失，仍待核实。核实未揭归还后，同一左卷可公开判对。若已实际揭出 `acd`，原实揭仍可读回，右卷交答后可公开待办的左卷判分。样例另附由原备课入口可签出的替代题版，真实组合为乙、丙。
 
-运行清单 `.pointwise-runtime.json` 采用 `version` 1 和 `kind` `api`。`setup` 是命令数组列表，`start`、`verify` 和 `demo` 各为一条 argv，`readiness_path` 为 `/health`。`python3 -B run_classroom.py --port 8080` 启动两台，打印练习台实际端口。可用 `--data-dir` 选择保存两份 SQLite 库的目录，重开时继续使用该目录。`python3 -B -m tests.pair_control` 通过原 HTTP 入口办理两道普通题并重开复领，展示同一批配对样例作为普通独立题时的原结果。原完整回归仍由 `python3 -B check_project.py` 执行。
+运行清单 `.pointwise-runtime.json` 采用 `version` 1 和 `kind` `api`。`setup` 是命令数组列表，`start`、`verify` 和 `demo` 各为一条 argv，`readiness_path` 为 `/health`。`python3 -B run_classroom.py --port 8080` 启动两台，打印练习台实际端口。可用 `--data-dir` 选择保存两份 SQLite 库的目录，重开时继续使用该目录。`python3 -B -m tests.pair_control` 通过原 HTTP 入口办理两道普通题并重开复领，展示同一批配对样例作为普通独立题时的原结果。双题联练的契约、优先口径矩阵、离线结局、掩码收课与复领由 `python3 -B -m unittest tests.test_pair_practice` 覆盖；原完整回归仍由 `python3 -B check_project.py` 执行（已含该模块）。

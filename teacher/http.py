@@ -10,15 +10,22 @@ from closeout.retrieve import lookup
 from closeout.seal import init_summaries, seal
 from learners.answers import answer, init_answers
 from learners.attempts import init_attempts, start
-from learners.history import read_attempt_history
 from lessons.catalog import get_edition, init_editions
 from lessons.drafts import get_draft, init_drafts, save_draft
 from lessons.publication import publish
 from lessons.seed import seed_lessons
 from lessons.validation import check_publication
+from pairing.store import init_pair_tables
 from practice.http import JsonRequestHandler, open_database
 from teacher.issue import issue
 from teacher.online import hint, init_online_requests
+from teacher.pair import (
+    guard_pair_left,
+    handoff as pair_handoff,
+    history_document,
+    open_pair,
+    pair_feedback,
+)
 from teacher.returns import init_returns, reconcile_offer, return_offer
 from teacher.status import fetch_offer, init_offers, offer_status
 
@@ -68,9 +75,18 @@ class TeacherRequestHandler(JsonRequestHandler):
         practice = self.server.practice
 
         def issue_at_desk(attempt_id, offer_id, desk_id, options):
+            guard_pair_left(db, attempt_id)
             if desk_id != practice.desk_id:
                 raise ValueError('unregistered_desk')
             return issue(db, attempt_id, offer_id, desk_id, options)
+
+        def answer_at_attempt(attempt_id, answer_id):
+            guard_pair_left(db, attempt_id)
+            return asdict(answer(db, attempt_id, answer_id))
+
+        def hint_at_attempt(attempt_id, request_id, hint_id):
+            guard_pair_left(db, attempt_id)
+            return hint(db, attempt_id, request_id, hint_id)
 
         def proof(draft_id):
             return asdict(check_publication(get_draft(db, draft_id)))
@@ -93,15 +109,18 @@ class TeacherRequestHandler(JsonRequestHandler):
             '/publish': partial(publish, db),
             '/edition': _as_document(partial(get_edition, db)),
             '/start': _as_document(partial(start, db)),
-            '/history': _as_document(partial(read_attempt_history, db)),
+            '/history': partial(history_document, db),
             '/issue': issue_at_desk,
-            '/hint': partial(hint, db),
+            '/hint': hint_at_attempt,
             '/offer': read_offer,
             '/reconcile': reconcile,
             '/return': surrender,
-            '/answer': _as_document(partial(answer, db)),
+            '/answer': answer_at_attempt,
             '/seal': partial(seal, db),
             '/lookup': partial(lookup, db),
+            '/pairs': partial(open_pair, db),
+            '/handoff': partial(pair_handoff, db),
+            '/pair-feedback': partial(pair_feedback, db),
         }
 
 
@@ -115,6 +134,7 @@ def serve_teacher(db_path, practice, port=8080):
         init_online_requests(db)
         init_returns(db)
         init_summaries(db)
+        init_pair_tables(db)
     server = ThreadingHTTPServer(('127.0.0.1', port), TeacherRequestHandler)
     server.db_path = db_path
     server.practice = practice
