@@ -1,0 +1,37 @@
+{
+  "pair": {
+    "pair_id": "touch-pair",
+    "learner_id": "learner-1",
+    "left_attempt_id": "wing-left",
+    "left_edition_id": "touch-v1",
+    "right_attempt_id": "wing-right",
+    "right_edition_id": "touch-v1",
+    "pairs": [["甲", "甲"], ["甲", "乙"], ["乙", "丙"], ["丙", "丁"]]
+  },
+  "handoff": {"pair_id": "touch-pair", "request_id": "hand-1", "answer_id": "甲", "hint_id": "acd"},
+  "alternate_editions": [
+    {
+      "edition_id": "paired-left-v1",
+      "draft": {
+        "draft_id": "paired-left",
+        "title": "辨认压印触读卡",
+        "answers": ["甲", "乙", "丙", "丁"],
+        "correct": "乙",
+        "hints": {"keep": {"text": "辨认凹凸方向。", "candidates": ["甲", "乙"]}}
+      }
+    },
+    {
+      "edition_id": "paired-right-v1",
+      "draft": {
+        "draft_id": "paired-right",
+        "title": "辨认压印触读卡",
+        "answers": ["甲", "乙", "丙", "丁"],
+        "correct": "丙",
+        "hints": {
+          "abc": {"text": "底边没有孤立的触点。", "candidates": ["甲", "乙", "丙"]},
+          "acd": {"text": "顶边不是平的。", "candidates": ["甲", "丙", "丁"]}
+        }
+      }
+    }
+  ]
+}
